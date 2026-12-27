@@ -46,7 +46,7 @@ var FR = (function () {
     }
     const plural = n => [n, n + "s"];
     return [...bySpecies].map(([name, score]) => ({ name, score, keys: keysFor(plural(name)) }))
-      .concat(parseList(FR_LISTS.extraSpecies));
+      .concat(parseList(FR_LISTS.extraSpecies).map(i => ({ ...i, keys: [...new Set(i.keys.flatMap(k => [k, k + "s"]))] })));
   }
 
   // One or more lists joined; someone in several lists keeps their easiest score.
@@ -73,6 +73,8 @@ var FR = (function () {
         (!q.most || norm(name).length <= q.most) &&
         // Ben 23's names are the same aliens renamed, so they only count when a question asks for them.
         (a.group !== "hero" || f.group === "hero") &&
+        // Ultimate Ben is an ultimate form, but he's human, not an alien.
+        (!a.human || f.group === "ultimate") &&
         (!f.show || (a.show === f.show && a.group !== "nemetrix")) &&
         (!f.group || a.group === f.group) &&
         (!f.power || a.powers.includes(f.power)));

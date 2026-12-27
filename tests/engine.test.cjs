@@ -100,6 +100,19 @@ test("random runs don't repeat a question for five runs", () => {
   }
 });
 
+test("right answers that players found missing now count", () => {
+  assert.equal(ask("ua-villain", "Merlinisapien").name, "Prisoner 775");
+  for (const [id, typed] of [["ua-villain", "prisoner 775"], ["ua-new-villain", "merlinisapien"], ["villains", "merlinisapien"], ["ov-villain", "the rooters"], ["ov-villain", "incurseans"], ["species", "lenopan"], ["species", "detrovites"], ["plumbers", "servantis"]])
+    assert.equal(ask(id, typed).status, "ok", `${id}: ${typed}`);
+});
+
+test("Eon and Ultimate Ben are human, so they aren't aliens", () => {
+  for (const x of FR.QUESTIONS.filter(x => x.domain === "alien" && x.id !== "ultimates")) for (const i of x.items) assert.ok(!["Eon", "Ultimate Ben"].includes(i.name), `${x.id}: ${i.name}`);
+  for (const x of FR.QUESTIONS.filter(x => x.domain === "species")) assert.ok(!x.items.some(i => i.name === "Chronian"), x.id);
+  assert.equal(ask("ultimates", "ultimate ben").status, "ok");
+  assert.equal(ask("ua-villain", "eon").status, "ok");
+});
+
 test("rarer answers fly further", () => {
   assert.ok(ask("os-alien", "spitter").flown > ask("os-alien", "heatblast").flown);
 });
