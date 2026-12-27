@@ -78,9 +78,13 @@ var FR = (function () {
         (!f.power || a.powers.includes(f.power)));
     } else if (q.episodes) {
       domain = "episode";
-      items = q.episodes.split(" ").flatMap(s => FR_EPISODES[s])
-        .filter(([name]) => !q.titled || q.titled.test(name))
-        .map(([name, score]) => ({ name, score, keys: keysFor([name]) }));
+      let titles = q.episodes.split(" ").flatMap(s => FR_EPISODES[s]);
+      if (q.between) {
+        const [from, to] = q.between.map(t => titles.findIndex(([name]) => name === t));
+        if (from < 0 || to < from) throw new Error(`${q.id}: bad stretch of episodes`);
+        titles = titles.slice(from, to + 1);
+      }
+      items = titles.map(([name, score]) => ({ name, score, keys: keysFor([name]) }));
     } else if (q.species) {
       domain = "species";
       items = speciesItems();
@@ -88,6 +92,12 @@ var FR = (function () {
       domain = q.domain || (q.list === "planets" ? "planet" : "character");
       items = listItems(q.list, q.inAtLeast);
     }
+    if (q.only) {
+      const wanted = q.only.split(";"), lost = wanted.find(n => !items.some(i => i.name === n));
+      if (lost) throw new Error(`${q.id}: no answer called ${lost}`);
+      items = items.filter(i => wanted.includes(i.name));
+    }
+    if (q.titled) items = items.filter(i => q.titled.test(i.name));
     if (q.starts) {
       items = items.map(i => ({ ...i, keys: i.keys.filter(k => q.starts.includes(k[0])) })).filter(i => i.keys.length);
     }
@@ -164,10 +174,12 @@ var FR = (function () {
   }
 
   // One question from each series plus three general ones, never two of the same kind.
-  function run(seedText) {
+  // skip: question ids to leave out where possible, so random runs don't repeat themselves.
+  function run(seedText, skip = []) {
     const rand = rng(seedText), kinds = new Set(), picked = [];
     const take = show => {
-      const q = shuffle(QUESTIONS.filter(q => q.show === show), rand).find(q => !kinds.has(q.kind));
+      const open = shuffle(QUESTIONS.filter(q => q.show === show && !kinds.has(q.kind)), rand);
+      const q = open.find(q => !skip.includes(q.id)) || open[0];
       kinds.add(q.kind); picked.push(q);
     };
     ["os", "af", "ua", "ov", "all", "all", "all"].forEach(take);

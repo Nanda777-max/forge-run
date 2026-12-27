@@ -81,6 +81,25 @@ test("Ben 23's names only count in the question about Ben 23", () => {
   assert.equal(ask("ben23", "goop").status, "unsuitable");
 });
 
+test("nothing from the 2016 reboot is accepted", () => {
+  const reboot = ["Weatherheads", "Clocktopus", "L.I.Z.A.", "Medusa Canon", "Sonitrain", "Eye of Wotan", "Titan Gauntlets", "Bruxa Puppet", "Adrenaland", "Okefenokee Swamp",
+    "Greekin' Out", "Pancake Palace", "Twilight Falls", "Tiny Town Mini Putt", "Mammal Peaks", "Paris", "Rome", "Grand Canyon", "Hoover Dam", "Ben X", "Beast of Manchester", "The Mechanic",
+    "Travis Willingham", "Keith David", "Max Mittelman", "Gunnar Sizemore", "Power Trip", "Versus the Universe", "Overflow", "Shock Rock", "Slapback", "Gax", "Surge", "Antitrix"].map(FR.norm);
+  for (const x of FR.QUESTIONS) for (const i of x.items) for (const k of i.keys) assert.ok(!reboot.includes(k), `${x.id} accepts ${i.name}`);
+});
+
+test("random runs don't repeat a question for five runs", () => {
+  for (const s of ["os", "af", "ua", "ov"]) assert.ok(FR.QUESTIONS.filter(x => x.show === s).length >= 14, s);
+  for (let player = 0; player < 100; player++) {
+    let seen = [];
+    for (let n = 0; n < 12; n++) {
+      const ids = FR.run(`p${player}r${n}`, seen).map(x => x.id);
+      assert.ok(!ids.some(id => seen.includes(id)), `repeated: ${ids.filter(id => seen.includes(id))}`);
+      seen = [...ids, ...seen].slice(0, 5 * FR.ROUNDS);
+    }
+  }
+});
+
 test("rarer answers fly further", () => {
   assert.ok(ask("os-alien", "spitter").flown > ask("os-alien", "heatblast").flown);
 });
@@ -114,6 +133,11 @@ test("the newer kinds of question accept what they should", () => {
     ["title-one", "fame", "ok"], ["title-one", "hero time", "unsuitable"], ["title-ben", "ben again", "ok"],
     ["villains-back", "vilgax", "ok"], ["villains-back", "maltruant", "unsuitable"],
     ["planets-p", "petropia", "ok"], ["planets-p", "khoros", "unsuitable"],
-    ["vehicles", "rust bucket", "ok"], ["gadgets", "omnitrix", "ok"], ["voices", "tara strong", "ok"], ["games", "cosmic destruction", "ok"]
+    ["vehicles", "rust bucket", "ok"], ["gadgets", "omnitrix", "ok"], ["voices", "tara strong", "ok"], ["games", "cosmic destruction", "ok"],
+    ["os-season1", "tourist trap", "ok"], ["os-season1", "ken 10", "unsuitable"], ["os-season4", "ken 10", "ok"], ["af-after", "primus", "ok"], ["af-war", "primus", "unsuitable"],
+    ["ua-late", "simian says", "ok"], ["ua-early", "simian says", "unsuitable"], ["ov-new-villain", "malware", "ok"], ["ov-new-villain", "vilgax", "unsuitable"],
+    ["os-place", "mt rushmore", "ok"], ["os-place", "undertown", "unsuitable"], ["dimaggio", "rath", "ok"], ["dimaggio", "swampfire", "unsuitable"],
+    ["two-words", "big chill", "ok"], ["two-words", "ultimate big chill", "unsuitable"], ["double-letter", "goop", "ok"], ["double-letter", "rath", "unsuitable"],
+    ["long-name", "humungousaur", "ok"], ["long-name", "swampfire", "unsuitable"], ["title-long", "and then there were 10", "unsuitable"], ["animo", "giant frog", "ok"]
   ]) assert.equal(ask(id, typed).status, status, `${id}: ${typed}`);
 });

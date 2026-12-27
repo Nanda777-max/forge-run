@@ -46,7 +46,7 @@
     Scene.ready(false);
     show("start", el("div", { className: "start rise" },
       el("div", {},
-        el("p", { className: "lead", textContent: "Seven Ben 10 questions, 25 seconds each. A right answer fires the engines, and the rarer it is, the further you fly." }),
+        el("p", { className: "lead", textContent: "Seven questions, 25 seconds each, on the original series, Alien Force, Ultimate Alien and Omniverse. The rarer your answer, the further you fly." }),
         save.best ? el("p", { className: "best", textContent: `Your furthest run: ${far(save.best)}` }) : null),
       el("div", { className: "row" },
         done
@@ -57,8 +57,10 @@
   }
 
   function begin(daily) {
-    const date = FR.dateKey();
-    game = { daily, date, questions: FR.run(daily ? date : "random" + Date.now() + Math.random()), log: [], used: new Set(), distance: 0 };
+    const date = FR.dateKey(), data = load(), seen = data.seen || [];
+    const questions = daily ? FR.run(date) : FR.run("random" + Date.now() + Math.random(), seen);
+    if (!daily) store({ ...data, seen: [...questions.map(q => q.id), ...seen].slice(0, 5 * FR.ROUNDS) }); // no repeats for five random runs
+    game = { daily, date, questions, log: [], used: new Set(), distance: 0 };
     game.max = game.questions.reduce((sum, q) => sum + FR.rarest(q, 1)[0].score * FR.PER_POINT, 0);
     counter = null; Scene.flyTo(0); Scene.ready(true);
     ask();

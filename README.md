@@ -1,6 +1,6 @@
 # Forge Run
 
-A Ben 10 trivia game where rare answers take you further, inspired by Krillion. Covers the original series, Alien Force, Ultimate Alien and Omniverse.
+A Ben 10 trivia game where rare answers take you further, inspired by Krillion. Covers the original series, Alien Force, Ultimate Alien and Omniverse, plus the movies and games from those years. Nothing comes from the 2016 reboot.
 
 **Play:** https://nanda777-max.github.io/forge-run/
 
@@ -12,7 +12,7 @@ To run it yourself, open `index.html` in a browser. There is nothing to install 
 - Any right answer flies you 10 to 1,000 light-years. Rarer answers fly you further.
 - The route: Bellwood, the Chimeran Hammer, Primus, Anur Transyl, the Forge of Creation.
 - Wrong guesses cost only time. An answer can be used once per run.
-- Today's run is the same for everyone on that date. Random runs are unlimited.
+- Today's run is the same for everyone on that date. Random runs are unlimited, and a question won't come back for five random runs.
 
 ## Files
 
@@ -35,5 +35,5 @@ To accept another answer, add `Name score=other spelling` to a list in `data-que
 ## Notes
 
 - Scores are hand-set estimates of rarity, not player statistics.
-- Facts come from the Ben 10 fan wiki and Wikipedia; not every entry was checked one by one.
+- Facts come from the Ben 10 fan wiki and Wikipedia. Names were checked against the wiki's tags to keep the reboot out; other details were not all checked one by one.
 - Unofficial fan project. Ben 10 belongs to Cartoon Network. The ship, town, warship and planets are original designs.
