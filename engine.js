@@ -1,0 +1,185 @@
+// Game rules with no page code, so they can be tested in Node.
+var FR = (function () {
+  const ROUNDS = 7;
+  const SECONDS = 25;
+  const PER_POINT = 10; // a score of 1 to 100 becomes 10 to 1,000 light-years
+
+  const STOPS = [
+    { from: 0, name: "Bellwood", about: "Ben's home town" },
+    { from: 1200, name: "the Chimeran Hammer", about: "Vilgax's warship" },
+    { from: 2600, name: "Primus", about: "the planet that stores the Omnitrix's DNA" },
+    { from: 4200, name: "Anur Transyl", about: "the spooky home of Frankenstrike and Whampire" },
+    { from: 5600, name: "the Forge of Creation", about: "where Alien X's species comes from" }
+  ];
+  const MAX = ROUNDS * 100 * PER_POINT;
+
+  const norm = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
+
+  // Every spelling that should count as this answer.
+  function keysFor(names) {
+    const keys = new Set();
+    for (const n of names) {
+      keys.add(norm(n));
+      const short = n.replace(/^(the|dr\.?|mr\.?|sir|magister|proctor)\s+/i, "");
+      if (short !== n) keys.add(norm(short));
+    }
+    keys.delete("");
+    return [...keys];
+  }
+
+  const parseList = str => str.split(";").map(e => {
+    const m = e.trim().match(/^(.*?) (\d+)(?:=(.*))?$/);
+    if (!m) throw new Error("Bad list entry: " + e);
+    return { name: m[1], score: +m[2], keys: keysFor([m[1], ...(m[3] ? m[3].split(",") : [])]) };
+  });
+
+  const alienItem = a => ({ name: a.name, score: a.score, keys: keysFor([a.name, ...a.aka]), alien: a });
+  const allAliens = FR_ALIENS.map(alienItem);
+
+  function speciesItems() {
+    const bySpecies = new Map();
+    for (const a of FR_ALIENS) {
+      if (!a.species) continue;
+      const score = Math.min(98, a.score + 20);
+      if (!bySpecies.has(a.species) || bySpecies.get(a.species) > score) bySpecies.set(a.species, score);
+    }
+    const plural = n => [n, n + "s"];
+    return [...bySpecies].map(([name, score]) => ({ name, score, keys: keysFor(plural(name)) }))
+      .concat(parseList(FR_LISTS.extraSpecies));
+  }
+
+  // One or more lists joined; someone in several lists keeps their easiest score.
+  function listItems(names, inAtLeast = 1) {
+    const all = new Map();
+    for (const n of names.split(" ")) for (const i of parseList(FR_LISTS[n])) {
+      const was = all.get(i.name);
+      all.set(i.name, was
+        ? { ...was, score: Math.min(was.score, i.score), keys: [...new Set([...was.keys, ...i.keys])], lists: was.lists + 1 }
+        : { ...i, lists: 1 });
+    }
+    return [...all.values()].filter(i => i.lists >= inAtLeast);
+  }
+
+  function build(q) {
+    let items, domain;
+    if (q.aliens) {
+      const f = q.aliens, named = f.names && f.names.split(";");
+      domain = "alien";
+      const lost = (named || []).find(n => !allAliens.some(i => i.name === n));
+      if (lost) throw new Error(`${q.id}: no alien called ${lost}`);
+      items = allAliens.filter(({ name, alien: a }) =>
+        (!named || named.includes(name)) &&
+        (!q.most || norm(name).length <= q.most) &&
+        // Ben 23's names are the same aliens renamed, so they only count when a question asks for them.
+        (a.group !== "hero" || f.group === "hero") &&
+        (!f.show || (a.show === f.show && a.group !== "nemetrix")) &&
+        (!f.group || a.group === f.group) &&
+        (!f.power || a.powers.includes(f.power)));
+    } else if (q.episodes) {
+      domain = "episode";
+      items = q.episodes.split(" ").flatMap(s => FR_EPISODES[s])
+        .filter(([name]) => !q.titled || q.titled.test(name))
+        .map(([name, score]) => ({ name, score, keys: keysFor([name]) }));
+    } else if (q.species) {
+      domain = "species";
+      items = speciesItems();
+    } else {
+      domain = q.domain || (q.list === "planets" ? "planet" : "character");
+      items = listItems(q.list, q.inAtLeast);
+    }
+    if (q.starts) {
+      items = items.map(i => ({ ...i, keys: i.keys.filter(k => q.starts.includes(k[0])) })).filter(i => i.keys.length);
+    }
+    return { ...q, domain, items };
+  }
+
+  const QUESTIONS = FR_QUESTIONS.map(build);
+
+  // Real names per domain, so a real but unsuitable answer gets a useful reply.
+  const known = {};
+  for (const q of QUESTIONS) {
+    const m = (known[q.domain] ??= new Map());
+    for (const i of q.items) for (const k of i.keys) if (!m.has(k)) m.set(k, i.name);
+  }
+  for (const i of allAliens) for (const k of i.keys) if (!known.alien.has(k)) known.alien.set(k, i.name);
+
+  function distance(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let prev2 = [], prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= b.length; j++) {
+        const same = a[i - 1] === b[j - 1];
+        row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (same ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], prev2[j - 2] + 1);
+      }
+      prev2 = prev; prev = row;
+    }
+    return prev[b.length];
+  }
+  const allowance = len => (len < 5 ? 0 : len < 9 ? 1 : len < 14 ? 2 : 3);
+  const digits = s => s.replace(/\D/g, "");
+
+  // status: "ok" | "used" | "unsuitable" | "unknown" | "empty"
+  function judge(q, text, used) {
+    const typed = norm(text);
+    if (!typed) return { status: "empty" };
+    const tries = [typed];
+    if (/^the/.test(typed) && typed.length > 6) tries.push(typed.slice(3));
+    if (q.domain === "episode") tries.push(typed.replace(/part(1|2|one|two)$/, ""));
+    let hit = null;
+    for (const t of tries) hit ??= q.items.find(i => i.keys.includes(t)) || null;
+    if (!hit) {
+      for (const t of tries) if (known[q.domain].has(t)) return { status: "unsuitable", name: known[q.domain].get(t) };
+      let best = Infinity, tie = false;
+      for (const i of q.items) for (const k of i.keys) {
+        const max = Math.min(allowance(typed.length), allowance(k.length));
+        if (!max || digits(k) !== digits(typed)) continue;
+        const d = distance(typed, k, max);
+        if (d > max) continue;
+        if (d < best) { best = d; hit = i; tie = false; } else if (d === best && i !== hit) tie = true;
+      }
+      if (tie) hit = null;
+    }
+    if (!hit) return { status: "unknown" };
+    if (used && used.has(q.domain + ":" + hit.name)) return { status: "used", name: hit.name };
+    return { status: "ok", name: hit.name, score: hit.score, flown: hit.score * PER_POINT, key: q.domain + ":" + hit.name };
+  }
+
+  function rng(seedText) {
+    let h = 1779033703;
+    for (const c of seedText) h = Math.imul(h ^ c.charCodeAt(0), 3432918353), h = (h << 13) | (h >>> 19);
+    return () => {
+      h = (h + 0x6d2b79f5) | 0;
+      let t = Math.imul(h ^ (h >>> 15), 1 | h);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function shuffle(list, rand) {
+    const a = list.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+
+  // One question from each series plus three general ones, never two of the same kind.
+  function run(seedText) {
+    const rand = rng(seedText), kinds = new Set(), picked = [];
+    const take = show => {
+      const q = shuffle(QUESTIONS.filter(q => q.show === show), rand).find(q => !kinds.has(q.kind));
+      kinds.add(q.kind); picked.push(q);
+    };
+    ["os", "af", "ua", "ov", "all", "all", "all"].forEach(take);
+    return shuffle(picked, rand);
+  }
+
+  const dateKey = (d = new Date()) =>
+    d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const stopAt = distance => STOPS.reduce((p, x) => (distance >= x.from ? x : p));
+  const rarest = (q, n, not) => q.items
+    .filter(i => i.name !== not && (!q.starts || q.starts.includes(norm(i.name)[0]))) // nicknames count, but make odd hints
+    .sort((a, b) => b.score - a.score).slice(0, n);
+
+  return { ROUNDS, SECONDS, PER_POINT, MAX, STOPS, QUESTIONS, norm, judge, run, dateKey, stopAt, rarest };
+})();

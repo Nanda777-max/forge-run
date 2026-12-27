@@ -1,0 +1,196 @@
+(function () {
+  const app = document.getElementById("app"), live = document.getElementById("live");
+  const route = document.getElementById("route"), sky = document.getElementById("sky"), deck = document.getElementById("deck");
+  const SAVE = "forge-run", OLD_SAVE = "null-void-dive";
+  const num = n => Math.round(n).toLocaleString("en-US");
+  const far = n => `${num(n)} light-years`;
+  let game = null, timer = 0;
+
+  // Small element builder; text always goes in as text, never as HTML.
+  function el(tag, props = {}, ...kids) {
+    const n = Object.assign(document.createElement(tag), props);
+    n.append(...kids.flat().filter(k => k != null && k !== false));
+    return n;
+  }
+  // `over` is lettering on the picture; `node` goes in the dashboard.
+  const show = (name, node, over) => { document.body.dataset.screen = name; sky.replaceChildren(...(over ? [over] : [])); app.replaceChildren(node); scrollTo(0, 0); };
+  const say = text => { live.textContent = text; };
+
+  const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+  // The game used to be called Null Void Dive: keep that best score, since scoring is the same.
+  const load = () => read(SAVE) || { best: (read(OLD_SAVE) || {}).best || 0 };
+  const store = data => { try { localStorage.setItem(SAVE, JSON.stringify(data)); } catch { /* private mode: play on without saving */ } };
+
+  // The route from Bellwood to the Forge, drawn to scale, with the ship seen from above
+  route.insertAdjacentHTML("beforeend", `<svg id="marker" viewBox="-4 -4 68 60"><path d="M64 26 46 20 34 19 46 -1 38 0 20 16 4 17 0 10 -3 11 0 26 -3 41 0 42 4 35 20 36 38 52 46 53 34 33 46 32Z" fill="#e8702a" stroke="#0d1424" stroke-width="4" stroke-linejoin="round"/><path d="M52 26 40 22.5 30 23 30 29 40 29.500Z" fill="#ffbe4f"/></svg>`);
+  const stops = FR.STOPS.map((p, i) => {
+    const s = el("div", { className: "stop" + (i ? i > 2 ? " late" : "" : " first") }, el("span", { textContent: p.name.replace(/^the /, "") }));
+    s.style.setProperty("--at", p.from / FR.MAX);
+    route.append(s);
+    return s;
+  });
+  let counter = null; // the number that ticks up in flight
+  function setRoute(d) {
+    if (counter) counter.node.textContent = `+${far(Math.max(0, d - counter.from))}`;
+    route.style.setProperty("--ship", Math.min(1, d / FR.MAX));
+    const here = FR.STOPS.indexOf(FR.stopAt(d));
+    stops.forEach((s, i) => { s.classList.toggle("here", i === here); s.classList.toggle("past", i < here); });
+  }
+
+  const tierOf = d => (!d ? "none" : d < 300 ? "low" : d < 600 ? "mid" : d < 800 ? "high" : "top");
+
+  /* ---------- start ---------- */
+  function home() {
+    stopClock(); game = null; counter = null; Scene.flyTo(0);
+    const today = FR.dateKey(), save = load(), done = save.daily && save.daily.date === today ? save.daily : null;
+    Scene.ready(false);
+    show("start", el("div", { className: "start rise" },
+      el("div", {},
+        el("p", { className: "lead", textContent: "Seven Ben 10 questions, 25 seconds each. A right answer fires the engines, and the rarer it is, the further you fly." }),
+        save.best ? el("p", { className: "best", textContent: `Your furthest run: ${far(save.best)}` }) : null),
+      el("div", { className: "row" },
+        done
+          ? el("button", { className: "main", textContent: "See today's result", onclick: () => { game = { ...done, daily: true }; Scene.flyTo(done.distance, null, true); results(); } })
+          : el("button", { className: "main", textContent: "Play today's run", onclick: () => begin(true) }),
+        el("button", { className: "quiet", textContent: "Play a random run", onclick: () => begin(false) }))),
+      el("h1", { className: "logo" }, el("span", { textContent: "Forge" }), " ", el("span", { textContent: "Run" })));
+  }
+
+  function begin(daily) {
+    const date = FR.dateKey();
+    game = { daily, date, questions: FR.run(daily ? date : "random" + Date.now() + Math.random()), log: [], used: new Set(), distance: 0 };
+    game.max = game.questions.reduce((sum, q) => sum + FR.rarest(q, 1)[0].score * FR.PER_POINT, 0);
+    counter = null; Scene.flyTo(0); Scene.ready(true);
+    ask();
+  }
+
+  /* ---------- question ---------- */
+  // The clock is a fuel gauge: the needle falls from full to empty.
+  function gauge() {
+    const box = document.createElement("div"), at = (s, r) => { const a = Math.PI * (1 - s / FR.SECONDS); return `${(100 + r * Math.cos(a)).toFixed(1)} ${(100 - r * Math.sin(a)).toFixed(1)}`; };
+    const ticks = Array.from({ length: 26 }, (_, i) => `<path class="tick" d="M${at(i, 86)}L${at(i, i % 5 ? 79 : 70)}"/>`).join("");
+    box.innerHTML = `<svg class="gauge" viewBox="4 4 192 160" role="timer" aria-label="Seconds left">
+      <path class="face" d="M8 108V100A92 92 0 0 1 192 100V108Z"/><path class="danger" d="M${at(0, 80)}A80 80 0 0 1 ${at(5, 80)}"/>${ticks}
+      <g class="needle"><path d="M22 100 100 93V107Z"/></g><circle class="hub" cx="100" cy="100" r="10"/><text x="100" y="161">25</text></svg>`;
+    return box.firstElementChild;
+  }
+  function stopClock() { clearInterval(timer); timer = 0; }
+
+  function ask() {
+    const n = game.log.length, q = game.questions[n], face = gauge();
+    const input = el("input", { type: "text", autocomplete: "off", spellcheck: false, maxLength: 80, placeholder: "Type an answer" });
+    input.setAttribute("autocapitalize", "off");
+    input.setAttribute("aria-label", q.text);
+    const note = el("p", { className: "note" });
+    note.setAttribute("role", "status");
+    const form = el("form", {}, input, el("button", { className: "main", textContent: n ? "Boost" : "Launch" }));
+    form.onsubmit = e => {
+      e.preventDefault();
+      if (!timer) return;
+      const r = FR.judge(q, input.value, game.used);
+      if (r.status === "ok") return finish(q, r);
+      note.textContent = {
+        empty: "Type an answer first.",
+        used: `You already used ${r.name} in this run. Try another.`,
+        unsuitable: `${r.name} is real, but doesn't fit this question.`,
+        unknown: `"${input.value.trim()}" isn't on our list. Try another.`
+      }[r.status];
+      form.classList.remove("no"); void form.offsetWidth; form.classList.add("no");
+      input.select();
+    };
+    show("ask", el("section", { className: "ask rise" }, el("h2", { textContent: q.text }), face,
+      el("div", { className: "controls" }, form,
+        el("div", { className: "under" }, el("p", { className: "count", textContent: `Question ${n + 1} of ${FR.ROUNDS}` }), note,
+          el("button", { className: "link", type: "button", textContent: "Skip", onclick: () => finish(q, null) })))));
+    input.focus({ preventScroll: true });
+
+    const ends = performance.now() + FR.SECONDS * 1000, needle = face.querySelector(".needle"), secs = face.querySelector("text");
+    stopClock();
+    const beat = () => {
+      const left = Math.max(0, ends - performance.now()), s = Math.ceil(left / 1000);
+      needle.style.transform = `rotate(${(180 * left) / (FR.SECONDS * 1000)}deg)`;
+      secs.textContent = s;
+      face.classList.toggle("low", s <= 5);
+      if (!left) finish(q, null, true);
+    };
+    timer = setInterval(beat, 100); beat();
+  }
+
+  /* ---------- the flight after each answer ---------- */
+  function finish(q, r, late) {
+    stopClock();
+    const before = FR.stopAt(game.distance);
+    game.log.push({ q: q.text, a: r ? r.name : null, d: r ? r.flown : 0 });
+    if (r) { game.used.add(r.key); game.distance += r.flown; }
+    const last = game.log.length === FR.ROUNDS, stop = FR.stopAt(game.distance);
+    if (last) save();
+    const best = FR.rarest(q, 3, r && r.name);
+    const head = r ? r.name : late ? "Time's up" : "Skipped";
+    const sum = r ? `You're ${far(game.distance)} out.` : game.distance ? `You stay ${far(game.distance)} out.` : "You're still on the ground in Bellwood.";
+    const passed = r && stop !== before ? `You've reached ${stop.name}, ${stop.about}.` : "";
+    const next = el("button", { className: "main", textContent: last ? "See your result" : "Next question", onclick: () => (last ? results() : ask()) });
+    const over = el("div", { className: "readout" + (head.length > 13 ? " long" : "") }, el("h2", { textContent: head }), r ? el("p", { textContent: "+" + far(r.flown) }) : null);
+    const land = () => {
+      if (counter) { counter.node.textContent = "+" + far(r.flown); counter = null; }
+      show("landed", el("section", { className: "landed rise" },
+        el("div", {}, el("p", { className: "sum", textContent: sum }), passed ? el("p", { className: "passed", textContent: passed }) : null),
+        el("div", {}, el("p", { className: "hint", textContent: "Some of the rarest answers" }),
+          el("ul", { className: "rare" }, best.map(b => el("li", {}, el("span", { textContent: b.name }), el("span", { className: "num", textContent: "+" + num(b.score * FR.PER_POINT) }))))),
+        next), over);
+      say(`${head}. ${r ? far(r.flown) + ". " : ""}${sum} ${passed}`);
+      next.focus({ preventScroll: true });
+    };
+    if (!r) return land();
+    const skip = el("button", { className: "link", type: "button", textContent: "Skip the flight", onclick: () => Scene.flyTo(game.distance, land, true) });
+    show("flight", el("div", { className: "skip" }, skip), over);
+    skip.focus({ preventScroll: true });
+    counter = { node: over.lastChild, from: game.distance - r.flown };
+    Scene.flyTo(game.distance, land);
+  }
+
+  function save() {
+    const data = load();
+    data.best = Math.max(data.best || 0, game.distance);
+    if (game.daily) data.daily = { date: game.date, distance: game.distance, max: game.max, log: game.log };
+    store(data);
+  }
+
+  /* ---------- result ---------- */
+  function shareText() {
+    const mark = { none: "⚫", low: "🔵", mid: "🟢", high: "🟠", top: "🟡" };
+    return `Forge Run${game.daily ? " " + game.date : ""}: ${far(game.distance)}, reached ${FR.stopAt(game.distance).name}\n${game.log.map(x => mark[tierOf(x.d)]).join("")}`;
+  }
+
+  function results() {
+    const stop = FR.stopAt(game.distance);
+    const copy = el("button", { className: "main", textContent: "Copy result" });
+    copy.onclick = async () => {
+      const text = shareText();
+      let ok = false;
+      try { await navigator.clipboard.writeText(text); ok = true; } catch {
+        const t = el("textarea", { value: text }); document.body.append(t); t.select();
+        try { ok = document.execCommand("copy"); } catch { ok = false; } t.remove();
+      }
+      copy.textContent = ok ? "Copied" : "Copying is blocked here";
+      say(copy.textContent);
+      setTimeout(() => (copy.textContent = "Copy result"), 2000);
+    };
+    counter = null;
+    show("end", el("section", { className: "end rise" },
+      el("header", {}, el("h1", { textContent: game.distance >= FR.STOPS[1].from ? `You reached ${stop.name}` : game.distance ? "You left Bellwood behind" : "You never left Bellwood" }),
+        el("p", { className: "total" }, el("b", { textContent: far(game.distance) }), ` out of a possible ${num(game.max)}`)),
+      el("ol", { className: "log" }, game.log.map(x => {
+        const fill = el("i"); fill.style.setProperty("--d", x.d / (100 * FR.PER_POINT));
+        return el("li", { className: "tier-" + tierOf(x.d) }, el("div", { className: "bar" }, fill), el("span", { className: "num", textContent: x.d ? "+" + num(x.d) : "0" }), el("b", { textContent: x.a || "No answer" }), el("span", { className: "q", textContent: x.q }));
+      })),
+      el("div", { className: "row" }, copy,
+        el("button", { className: "quiet", textContent: "Play a random run", onclick: () => begin(false) }),
+        el("button", { className: "quiet", textContent: "Back to start", onclick: home }),
+        el("p", { className: "fine", textContent: "Distances are our estimate of how rare each answer is, not player statistics. Unofficial fan game with original artwork." }))));
+    copy.focus({ preventScroll: true });
+  }
+
+  new ResizeObserver(() => Scene.inset(Math.min(deck.offsetHeight, innerHeight * 0.6))).observe(deck);
+  Scene.begin(setRoute);
+  home();
+})();
