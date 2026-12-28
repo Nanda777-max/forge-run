@@ -49,7 +49,8 @@ button:focus-visible { outline: 0; box-shadow: inset 0 0 0 4px var(--ink), inset
 .logo span + span { margin-left: .5em; }
 .readout h2 { font-weight: 900; font-size: clamp(3rem, 8vw, 6.6rem); line-height: .86; overflow-wrap: anywhere; -webkit-text-stroke: .1em var(--ink); paint-order: stroke fill; }
 .readout.long h2 { font-size: clamp(2.3rem, 5vw, 4.2rem); line-height: .92; max-width: 13em; }
-.readout p { font: 800 clamp(1.7rem, 3.6vw, 2.9rem)/1.1 var(--display); font-variant-numeric: tabular-nums; margin-top: .3rem; color: var(--amber); -webkit-text-stroke: .14em var(--ink); paint-order: stroke fill; }
+.gain { font: 800 clamp(1.7rem, 3.6vw, 2.9rem)/1.1 var(--display); font-variant-numeric: tabular-nums; margin-top: .3rem; color: var(--tier); -webkit-text-stroke: .14em var(--ink); paint-order: stroke fill; }
+.badge { display: inline-block; margin-top: .6rem; padding: .3em .8em .34em; font: 900 clamp(1.3rem, 2.4vw, 1.9rem)/1 var(--display); color: var(--ink); background: var(--tier); clip-path: polygon(.5em 0, 100% 0, 100% calc(100% - .5em), calc(100% - .5em) 100%, 0 100%, 0 .5em); }
 
 /* The dashboard: a raised middle for the route, shoulders dropping away to the sides */
 #deck { --in: clamp(1.2rem, 4.5vw, 4rem); position: relative; overflow: clip; padding: 1.25rem var(--in) 1.5rem; filter: drop-shadow(0 -4px 0 var(--ink)); }
@@ -74,10 +75,24 @@ button:focus-visible { outline: 0; box-shadow: inset 0 0 0 4px var(--ink), inset
 .start { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem 3rem; align-items: center; }
 .lead { font-size: 1.1875rem; max-width: 40rem; }
 .best { color: var(--amber); font-weight: 600; }
+.about { color: var(--mist); }
+.sample { margin: .7rem 0 .8rem; max-width: 40rem; }
+.sample p { font: 800 1.45rem/1.1 var(--display); }
+.sample dl { margin: .2rem 0 0; }
+.sample dl div { display: grid; grid-template-columns: 6.6rem minmax(0, 1fr); gap: 1rem; padding: .2rem 0; }
+.sample dt { font-weight: 600; }
+.sample dd { margin: 0; display: grid; grid-template-columns: minmax(2rem, 1fr) 3rem 7.5rem; gap: .8rem; align-items: center; }
+.way { height: 9px; background: var(--ink); display: block; }
+.way i { display: block; height: 100%; width: calc(var(--d) * 100%); background: var(--tier); }
+.sample .num { text-align: right; }
+.level { color: var(--tier); font: 800 1.15rem/1.1 var(--display); }
 
 /* Question */
 .ask { display: grid; grid-template-columns: minmax(0, 1fr) 11.5rem; gap: 0 2.5rem; align-items: center; }
-.ask h2 { font-size: clamp(1.75rem, 3.3vw, 2.9rem); line-height: 1.02; min-height: 2.04em; display: grid; align-items: center; }
+.asked { min-height: 7.6rem; display: grid; align-content: center; gap: .35rem; }
+.ask h2 { font-size: clamp(1.75rem, 3.3vw, 2.9rem); line-height: 1.02; }
+.example { color: var(--mist); }
+.example b { color: var(--bone); font-weight: 700; }
 form { display: flex; gap: .7rem; margin-top: .9rem; }
 input { flex: 1; min-width: 0; height: 3.9rem; font: 600 1.45rem/1 var(--text); color: var(--ink); background: var(--bone); border: 0; border-radius: 0; padding: 0 1.2rem; box-shadow: inset 0 5px 0 #cdbf9f; clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); }
 input::placeholder { color: #6a6557; opacity: 1; font-weight: 500; }
@@ -101,8 +116,10 @@ form .main { min-width: 9rem; font-size: 1.6rem; }
 .landed { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) auto; gap: 1rem 3rem; align-items: center; }
 .sum { font: 800 clamp(1.5rem, 2.6vw, 2.2rem)/1.05 var(--display); text-wrap: balance; }
 .passed { margin-top: .4rem; color: var(--amber); font-weight: 600; }
-.hint { color: var(--mist); margin-bottom: .25rem; }
+.hint { color: var(--mist); margin-bottom: .35rem; line-height: 1.35; text-wrap: pretty; }
+.hint b { color: inherit; font-weight: 700; }
 .rare li { display: flex; justify-content: space-between; gap: 1.5rem; padding: .22rem 0; font-weight: 600; font-size: 1.125rem; border-top: 2px solid rgb(255 255 255 / .13); }
+.rare .num { color: var(--tier); }
 
 /* Result: the flight log, one bar per leg */
 .end { display: grid; gap: 1.1rem; }
@@ -111,18 +128,39 @@ form .main { min-width: 9rem; font-size: 1.6rem; }
 .total { font-size: 1.1875rem; }
 .total b { color: var(--amber); }
 .log { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1.1rem; }
-.log li { display: grid; grid-template-rows: 3.6rem auto auto 1fr; gap: .15rem; }
+.log li { display: grid; grid-template-rows: 3.6rem auto 1.3rem auto 1fr auto; gap: .15rem; }
 .bar { display: flex; align-items: flex-end; border-bottom: 4px solid var(--ink); }
 .bar i { display: block; width: 100%; height: max(4px, calc(var(--d) * 100%)); background: var(--tier); }
 .log .num { font: 800 1.5rem/1.1 var(--display); margin-top: .3rem; }
 .log b { font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
 .log .q { font-size: .875rem; line-height: 1.25; color: var(--mist); }
+.log .link { justify-self: start; text-align: left; font-size: .9375rem; line-height: 1.25; padding: .5rem 0; }
 .tier-none { --tier: #5c7484; } .tier-low { --tier: var(--low); } .tier-mid { --tier: var(--mid); } .tier-high { --tier: var(--high); } .tier-top { --tier: var(--top); }
+
+/* Every accepted answer to one question */
+.all { width: min(62rem, 100% - 2rem); max-width: none; height: min(46rem, 100dvh - 2rem); max-height: none; padding: 0; border: 4px solid var(--ink); background: var(--petrol); color: var(--bone); }
+.all::backdrop { background: rgb(8 12 26 / .72); }
+.sheet { height: 100%; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); padding: 1.4rem 1.6rem 0; }
+.sheet header { display: flex; justify-content: space-between; align-items: flex-start; gap: 1.5rem; margin-bottom: 1rem; }
+.sheet h2 { font-size: clamp(1.5rem, 3vw, 2.2rem); line-height: 1.05; }
+.sheet header p { margin-top: .3rem; color: var(--mist); }
+.sheet input { width: 100%; height: 3.2rem; font-size: 1.15rem; }
+.none { color: var(--amber); font-weight: 600; margin-top: .6rem; }
+.none:empty { display: none; }
+.groups { overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--mist) var(--petrol-deep); margin: .4rem -1.6rem 0; padding: 0 1.6rem 1.4rem; }
+.groups h3 { font: 900 1.6rem/1.1 var(--display); color: var(--tier); margin: 1rem 0 .3rem; }
+.groups h3 span { color: var(--mist); font: 500 1rem/1 var(--text); }
+.groups ul { columns: 17rem; column-gap: 2.2rem; }
+.groups li { display: flex; justify-content: space-between; gap: 1rem; padding: .28rem 0; break-inside: avoid; border-top: 2px solid rgb(255 255 255 / .13); font-weight: 600; overflow-wrap: anywhere; }
+.groups small { font-size: .9375rem; font-weight: 500; color: var(--mist); }
+.groups .mine { color: var(--amber); }
 .fine { font-size: .875rem; color: var(--mist); flex: 1 1 18rem; }
 
 @media (prefers-reduced-motion: no-preference) {
   .rise { animation: rise .35s cubic-bezier(.2, .9, .3, 1); }
   form.no { animation: no .28s; }
+  .badge.pop { transform-origin: 0 0; animation: pop .45s cubic-bezier(.2, 1.6, .4, 1); }
+  @keyframes pop { from { transform: scale(1.35) rotate(-4deg); } }
   .bar i { animation: grow .7s cubic-bezier(.2, .9, .3, 1) backwards; transform-origin: bottom; }
   @keyframes rise { from { transform: translateY(2.5rem); } }
   @keyframes no { 25% { transform: translateX(-7px); } 75% { transform: translateX(7px); } }
@@ -138,10 +176,12 @@ form .main { min-width: 9rem; font-size: 1.6rem; }
   .stop.here.late span { transform: translateX(-85%); }
   #marker { width: 2.2rem; }
   .start { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .start .row > * { flex: 1 1 auto; }
+  .start .row { flex-wrap: nowrap; gap: .6rem; }
+  .start .row > * { flex: 1 1 0; font-size: 1.25rem; padding-inline: .6rem; }
   .lead { font-size: 1.0625rem; }
   .ask { grid-template-columns: minmax(0, 1fr) 5.4rem; gap: 0 .9rem; }
-  .ask h2 { font-size: 1.6rem; min-height: 3.06em; }
+  .asked { min-height: 7.4rem; }
+  .ask h2 { font-size: 1.6rem; }
   .ask .controls { grid-column: 1 / -1; }
   form { gap: .5rem; margin-top: .7rem; }
   input { height: 3.4rem; font-size: 1.2rem; padding: 0 .9rem; }
@@ -151,12 +191,20 @@ form .main { min-width: 9rem; font-size: 1.6rem; }
   .landed .main { width: 100%; }
   .rare li { font-size: 1.0625rem; }
   .log { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
-  .log li { grid-template: auto auto / minmax(0, 1fr) auto; gap: 0 1rem; }
+  .log li { grid-template: auto auto auto auto / minmax(0, 1fr) auto; gap: 0 1rem; }
   .bar { grid-area: 1 / 1 / 2 / -1; height: 7px; border: 0; background: var(--ink); align-items: stretch; margin-bottom: .25rem; }
   .bar i { height: 100%; width: max(4px, calc(var(--d) * 100%)); }
-  .log .num { grid-area: 2 / 2 / 4 / 3; margin: 0; align-self: center; }
-  .log b { grid-area: 2 / 1; } .log .q { grid-area: 3 / 1; }
+  .log .num { grid-area: 2 / 2; margin: 0; text-align: right; }
+  .log .level { grid-area: 3 / 2; text-align: right; }
+  .log b { grid-area: 2 / 1; } .log .q { grid-area: 3 / 1; } .log .link { grid-area: 4 / 1; padding: .55rem 0 .7rem; }
+  .sample dl div { grid-template-columns: 5.6rem minmax(0, 1fr); gap: .7rem; }
+  .sample dd { grid-template-columns: minmax(1rem, 1fr) 2.7rem 6.9rem; gap: .6rem; }
+  .all { width: 100%; height: 100dvh; border: 0; margin: 0; }
+  .sheet { padding: 1rem 1rem 0; }
+  .groups { margin-inline: -1rem; padding-inline: 1rem; }
   @keyframes grow { from { transform: scaleX(0); } }
   .bar i { transform-origin: left; }
 }
 @media (min-width: 861px) { .ask .controls { grid-column: 1; } .ask .gauge { grid-area: 1 / 2 / 3 / 3; } }
+/* With a phone keyboard open there is little height left: the question and the answer box come first. */
+@media (max-width: 860px) and (max-height: 430px) { [data-screen="ask"] #route { display: none; } [data-screen="ask"] .asked { min-height: 0; } }

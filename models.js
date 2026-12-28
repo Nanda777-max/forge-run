@@ -74,11 +74,22 @@ function makeShip(K) {
   const hull = toon("#2f6a80"), deep = toon("#1b3550"), copper = toon("#d8692b"), bone = toon("#efe2c6"), steel = toon("#8995a3"), dark = toon("#121a2b");
   const body = [[-10.6, 0.05, 0.05, 0.04, -0.34], [-10, 0.3, 0.2, 0.17, -0.31], [-8.6, 0.72, 0.5, 0.36, -0.2], [-6.4, 1.15, 0.92, 0.55, -0.06], [-3.4, 1.62, 1.28, 0.74, 0], [0, 2.1, 1.42, 0.92, 0], [3, 2.2, 1.34, 0.95, 0.02], [5.4, 1.75, 1.08, 0.8, 0.08], [7.2, 1.15, 0.72, 0.55, 0.14], [7.9, 0.75, 0.46, 0.36, 0.16]];
   const part = (from, to, a0, a1, grow = 1, e = 1.12) => loft(body.slice(from, to).map(([z, w, t, b, c]) => section([z, w * grow, t * grow, b * grow, c], e, a0, a1, 22)), false);
-  const both = (geo, mat) => { const m = mat.clone(); m.side = THREE.DoubleSide; return add(g, geo, m); };
+  const both = (geo, mat, to = g) => { const m = mat.clone(); m.side = THREE.DoubleSide; return add(to, geo, m); };
+  // The living parts: light runs along the veins, shoulder panels lift off a glowing core, wings swing back at speed.
+  const veins = new THREE.Group(); g.add(veins);
+  const pulse = paint(256, 4, c => { const r = c.createLinearGradient(0, 0, 256, 0); [[0, "#a8481c"], [0.45, "#d8692b"], [0.7, "#ffc85e"], [0.8, "#fff6d8"], [0.86, "#ffb347"], [1, "#a8481c"]].forEach(([a, b]) => r.addColorStop(a, b)); c.fillStyle = r; c.fillRect(0, 0, 256, 4); }, 2, 1);
+  const light = new THREE.MeshBasicMaterial({ map: pulse, fog: false }); light.userData = K.NOLINE;
+  const vein = (to, points, r = 0.075) => { const m = add(to, wire(points, r, 48), light); m.castShadow = m.receiveShadow = false; };
+  const skin = (i, a, grow = 1.015) => { const [z, w, t, b, c] = body[i]; return section([z, w * grow, t * grow, b * grow, c], 1.12, a, a + 0.1, 2)[0]; };
   add(g, loft(body.map(s => section(s, 1.12))), hull);
   both(part(0, 10, PI * 1.03, PI * 1.97, 1.025), copper); // copper belly
   both(part(1, 3, PI * 0.04, PI * 0.96, 1.03), bone); // pale nose cap
-  both(part(5, 7, PI * 0.1, PI * 0.36, 1.03), deep); both(part(5, 7, PI * 0.64, PI * 0.9, 1.03), deep); // shoulder panels
+  
+  const panels = [-1, 1].map(s => { // shoulder panels
+    const p = new THREE.Group(), [a, b] = s > 0 ? [0.1, 0.36] : [0.64, 0.9]; g.add(p); both(part(5, 8, PI * a, PI * b, 1.05), deep, p); p.userData.side = s;
+    const core = both(part(5, 8, PI * (a + 0.025), PI * (b - 0.025), 1.012), light); core.material.userData = K.NOLINE; core.material = light; core.castShadow = core.receiveShadow = false; veins.add(core); return p;
+  });
+  for (const s of [-1, 1]) { const a = s > 0 ? PI * 0.23 : PI * 0.77 - 0.1; vein(veins, [2, 3, 4, 5].map(i => skin(i, a))); vein(veins, [7, 8, 9].map(i => skin(i, a))); }
   for (const s of [-1, 1]) add(g, wire(body.map(([z, w, , , c]) => [s * w * 1.02, c, z]), 0.085, 60), dark);
   const canopy = add(g, loft([[-7.1, 0.06, 0.05, 0.05, 0.62], [-6.5, 0.42, 0.42, 0.2, 0.68], [-5.2, 0.66, 0.86, 0.3, 0.82], [-3.6, 0.7, 1, 0.3, 0.96], [-2.2, 0.5, 0.72, 0.3, 1.06], [-1.3, 0.1, 0.2, 0.2, 1.18]].map(s => section(s))), toon("#ffb347", { emissive: "#d2601a", emissiveIntensity: 0.5 }));
   canopy.receiveShadow = false;
@@ -88,13 +99,15 @@ function makeShip(K) {
   // wings: cross-sections run from root to tip, swept forwards
   const airfoil = (x, y, le, te, th) => Array.from({ length: 22 }, (_, k) => { const a = (k / 22) * PI * 2, c = (1 - Math.cos(a)) / 2; return [x, y + Math.sin(a) * th * (1.25 - c * 0.85), le + (te - le) * c]; });
   const span = [[1.3, 0.02, -2.4, 4.8, 0.42], [3.3, -0.1, -3, 3.3, 0.32], [5.6, -0.32, -4.6, 0.6, 0.2], [7.9, -0.62, -6.7, -3.6, 0.11], [8.4, -0.7, -7, -4.9, 0.05]];
-  const jets = [];
+  const jets = [], wings = [];
   for (const s of [-1, 1]) {
-    add(g, loft(span.map(([x, y, a, b, t]) => airfoil(x * s, y, a, b, t))), hull);
-    add(g, loft(span.map(([x, y, a, b, t]) => airfoil(x * s, y, a - 0.1, a + (b - a) * 0.17, t * 1.12))), copper); // leading edge
-    add(g, loft([span[2], [6.7, -0.45, -5.6, -1.5, 0.16]].map(([x, y, a, b, t]) => airfoil(x * s, y, a + 1, b - 0.5, t * 1.16))), bone); // wing band
-    add(g, box(2.4, 0.05, 0.09), dark, s * 3.2, 0.2, 1.7, 0, s * 0.5, s * -0.09); add(g, box(0.08, 0.05, 3.6), dark, s * 2.7, 0.27, 0.6);
-    add(g, tube(0.09, 0.09, 1.3, 10), steel, s * 8.35, -0.68, -7.3, PI / 2); add(g, new THREE.SphereGeometry(0.17, 12, 10), s > 0 ? lit("#8ff0c0", 1) : lit("#ff6a5a", 1), s * 8.4, -0.68, -5.2);
+    const hinge = new THREE.Group(), wing = new THREE.Group(); hinge.position.set(s * 1.7, 0, 1.2); wing.position.set(-s * 1.7, 0, -1.2); hinge.userData.side = s; hinge.add(wing); g.add(hinge); wings.push(hinge);
+    add(wing, loft(span.map(([x, y, a, b, t]) => airfoil(x * s, y, a, b, t))), hull);
+    for (const [k, r] of [[0.3, 0.07], [0.62, 0.055]]) vein(wing, span.slice(0, 4).map(([x, y, a, b, t]) => [x * s, y + t * 1.02 + 0.03, a + (b - a) * k]), r);
+    add(wing, loft(span.map(([x, y, a, b, t]) => airfoil(x * s, y, a - 0.1, a + (b - a) * 0.17, t * 1.12))), copper); // leading edge
+    add(wing, loft([span[2], [6.7, -0.45, -5.6, -1.5, 0.16]].map(([x, y, a, b, t]) => airfoil(x * s, y, a + 1, b - 0.5, t * 1.16))), bone); // wing band
+    add(wing, box(2.4, 0.05, 0.09), dark, s * 3.2, 0.2, 1.7, 0, s * 0.5, s * -0.09);
+    add(wing, tube(0.09, 0.09, 1.3, 10), steel, s * 8.35, -0.68, -7.3, PI / 2); add(wing, new THREE.SphereGeometry(0.17, 12, 10), s > 0 ? lit("#8ff0c0", 1) : lit("#ff6a5a", 1), s * 8.4, -0.68, -5.2);
     const pod = new THREE.Group(); pod.position.set(s * 3.75, -0.78, 1.4); g.add(pod); // engine
     add(pod, new THREE.LatheGeometry([[0.74, 3.3], [1.02, 2.8], [1.24, 0.9], [1.26, -0.9], [1.08, -2.5], [0.92, -2.9], [0.8, -2.8], [0.72, -2]].map(p => new THREE.Vector2(...p)).reverse(), 30), deep, 0, 0, 0, PI / 2);
     add(pod, new THREE.TorusGeometry(1.0, 0.15, 12, 32), copper, 0, 0, -2.85); add(pod, new THREE.CircleGeometry(0.86, 24), dark, 0, 0, -2.35, 0, PI);
@@ -109,8 +122,17 @@ function makeShip(K) {
   jets.push({ x: 0, y: -1.05, z: -5.2, r: 0.42 }); add(g, tube(0.5, 0.42, 0.4, 20), steel, 0, -0.78, -5.2);
   add(g, tube(0.62, 0.5, 0.6, 24, true), steel, 0, 0.18, 8, PI / 2); add(g, new THREE.CircleGeometry(0.5, 20), glow("#fff1c9"), 0, 0.18, 8.25); jets.push({ x: 0, y: 0.18, z: 8.3, r: 0.44, cruise: true });
   const mark = paint(256, 128, c => { c.fillStyle = "#efe2c6"; c.font = "800 118px 'Saira Condensed', sans-serif"; c.textAlign = "center"; c.fillText("NJ-7", 128, 104); });
-  for (const s of [-1, 1]) { const m = add(g, new THREE.PlaneGeometry(2.1, 1.05), new THREE.MeshBasicMaterial({ map: mark, transparent: true, depthWrite: false }), s * 3.9, 0.32, -0.5, -PI / 2, 0, 0); m.material.userData = K.NOLINE; m.castShadow = false; m.rotation.y = s * 0.09; }
-  bake(g);
+  for (const [i, s] of [[0, -1], [1, 1]]) { const m = add(wings[i].children[0], new THREE.PlaneGeometry(2.1, 1.05), new THREE.MeshBasicMaterial({ map: mark, transparent: true, depthWrite: false }), s * 3.9, 0.32, -0.5, -PI / 2, 0, 0); m.material.userData = K.NOLINE; m.castShadow = false; m.rotation.y = s * 0.09; }
+  bake(g, [veins, ...panels, ...wings]); bake(veins); wings.forEach(w => bake(w.children[0]));
+  let sweep = 0, lifted = 0, then = 0;
+  function live(lift, cruise, now) {
+    const dt = Math.min(0.05, Math.max(0, now - then)), k = 1 - Math.exp(-4 * dt); then = now;
+    const power = Math.min(1, Math.max(lift, (cruise - 0.1) / 1.2)); lifted += (power - lifted) * k; sweep += (Math.min(1, Math.max(0, (cruise - 0.6) / 0.7)) - sweep) * k;
+    pulse.offset.x = (pulse.offset.x - dt * (0.22 + lifted * 1.5)) % 1; const glowing = 0.62 + lifted * 0.38 + Math.sin(now * 1.7) * 0.1 * (1 - lifted); light.color.setScalar(glowing);
+    const breath = Math.sin(now * 1.1) * 0.035; // a slow flex, so it never sits quite still
+    for (const w of wings) { const s = w.userData.side; w.rotation.set(0, -s * (sweep * 0.72 + breath * 0.4), s * (breath - sweep * 0.1)); }
+    for (const p of panels) { const s = p.userData.side, o = lifted * 0.42 + Math.max(0, breath); p.position.set(s * o * 0.75, o, 0); p.rotation.z = -s * lifted * 0.12; }
+  }
   const legs = new THREE.Group(); ship.add(legs);
   for (const [x, z, y] of [[0, -6.2, -0.7], [-2, 4, -0.9], [2, 4, -0.9]]) { add(legs, tube(0.13, 0.17, 2.2, 12), steel, x, y - 0.9, z, 0.1); add(legs, tube(0.24, 0.24, 0.9, 12), copper, x, y - 0.35, z, 0.1); add(legs, slab([[-0.5, 0], [-0.32, 0.22], [0.32, 0.22], [0.5, 0]], 1.3, 0.04), deep, x, -2.92, z); }
   // exhaust: three nested cones per jet, stretched while burning, plus a soft glow
@@ -122,7 +144,64 @@ function makeShip(K) {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); f.add(halo);
     return { cruise: !!j.cruise, set(k, now) { f.visible = k > 0.02; const flick = 1 + Math.sin(now * 53 + j.x) * 0.09 + Math.sin(now * 31 + j.z) * 0.07; cones.scale.set(1, k * (j.cruise ? 6 : 3.4) * flick, 1); halo.scale.setScalar(j.r * (3 + k * 5) * flick); halo.position.y = -0.3; } };
   });
-  return { ship, legs, burn(lift, cruise, now) { flames.forEach(f => f.set(f.cruise ? cruise : lift, now)); } };
+  return { ship, legs, burn(lift, cruise, now) { live(lift, cruise, now); flames.forEach(f => f.set(f.cruise ? cruise : lift, now)); } };
+}
+
+/* ---------- the camper: the Long Way Round, a home-built house truck with borrowed alien parts. Nose towards +z. ---------- */
+function makeCamper(K) {
+  const { THREE, toon, lit, glow, add, box, tube, ball, slab, wire, loft, section, bake, paint } = K, PI = Math.PI, van = new THREE.Group(), g = new THREE.Group(); van.add(g);
+  const sea = toon("#2f8f94"), deep = toon("#1f5f6b"), bone = toon("#f0e2c4"), copper = toon("#d8692b"), dark = toon("#1b2136"), steel = toon("#97a2ae"), wood = toon("#96603f"), seam = toon("#5f3a2c"), tan = toon("#a86f47"), plum = toon("#7a4468"), warm = glow("#ffcf73"), alien = glow("#ffb347"), glass = toon("#31506b", { emissive: "#6a7f8c", emissiveIntensity: 0.25 });
+  // the home: plank walls that lean out a little, under a barrel roof
+  const BACK = -3.9, FRONT = 1, LONG = FRONT - BACK, MID = (FRONT + BACK) / 2, lean = y => 1.2 + (y - 0.75) * 0.07;
+  const arch = (a, b, y, n = 14) => Array.from({ length: n + 1 }, (_, i) => [Math.cos((PI * i) / n) * a, y + Math.sin((PI * i) / n) * b]);
+  add(g, slab([[-1.2, 0.75], [1.2, 0.75], ...arch(1.34, 0.62, 2.75)], LONG, 0), wood, 0, 0, MID);
+  add(g, slab([...arch(1.5, 0.78, 2.7), ...arch(1.36, 0.64, 2.7).reverse()], LONG + 0.5, 0), bone, 0, 0, MID + 0.02);
+  for (const s of [-1, 1]) {
+    for (let y = 1.02; y < 2.7; y += 0.27) add(g, box(0.03, 0.03, LONG), seam, s * (lean(y) + 0.008), y, MID);
+    for (const z of [BACK, FRONT]) add(g, box(0.12, 2.05, 0.12), copper, s * 1.27, 1.74, z, 0, 0, -s * 0.07);
+    add(g, box(0.1, 0.14, LONG + 0.1), copper, s * 1.2, 0.76, MID);
+    for (const [z, on] of [[0.15, 1], [-1.35, 1], [-2.85, 0]]) { // windows with painted shutters
+      const x = s * lean(2.08), t = -s * 0.07; add(g, box(0.1, 0.8, 0.76), copper, x, 2.08, z, 0, 0, t); add(g, box(0.1, 0.66, 0.62), on ? warm : glass, x + s * 0.02, 2.08, z, 0, 0, t); add(g, box(0.1, 0.66, 0.045), copper, x + s * 0.035, 2.08, z, 0, 0, t); add(g, box(0.1, 0.045, 0.62), copper, x + s * 0.035, 2.08, z, 0, 0, t);
+      for (const o of [-1, 1]) add(g, box(0.07, 0.8, 0.24), sea, x + s * 0.02, 2.08, z + o * 0.52, 0, 0, t);
+    }
+  }
+  add(g, tube(0.3, 0.3, 0.08, 24), copper, 0, 2.88, FRONT + 0.03, PI / 2); add(g, tube(0.23, 0.23, 0.1, 24), warm, 0, 2.88, FRONT + 0.04, PI / 2); // round window over the cab
+  add(g, box(0.92, 1.72, 0.08), sea, 0, 1.64, BACK - 0.03); add(g, tube(0.2, 0.2, 0.08, 20), warm, 0, 2.08, BACK - 0.06, PI / 2); add(g, ball(0.05, 2), copper, 0.34, 1.55, BACK - 0.1); // back door, porch and steps
+  add(g, box(2.1, 0.08, 0.6), tan, 0, 0.72, BACK - 0.3); add(g, box(0.8, 0.07, 0.3), tan, 0, 0.4, BACK - 0.68); for (const s of [-1, 1]) { add(g, tube(0.03, 0.03, 0.8, 8), copper, s * 1, 1.12, BACK - 0.56); add(g, box(0.05, 0.05, 0.56), copper, s * 1, 1.5, BACK - 0.3); add(g, ball(0.1, 2), lit("#ff5a4a", 1), s * 1.02, 0.98, BACK - 0.06); }
+  // the cab, its long round bonnet and separate wings over the front wheels
+  const cab = [[0.9, 1.04, 1.16, 0.62, 1.32], [1.75, 1.03, 1.12, 0.62, 1.32], [2.0, 1.0, 0.95, 0.6, 1.32], [2.34, 0.93, 0.42, 0.56, 1.32], [2.42, 0.86, 0.3, 0.5, 1.3]];
+  add(g, loft(cab.map(s => section(s, 0.55, 0, PI * 2, 40))), sea); add(g, box(2.02, 0.09, 1.2), bone, 0, 2.47, 1.42); add(g, box(2.05, 0.07, 0.4), bone, 0, 2.42, 2.12, 0.22); // roof and sun visor
+  for (const s of [-1, 1]) { add(g, box(0.86, 0.56, 0.05), glass, s * 0.45, 2.04, 2.17, -0.55); add(g, box(0.06, 0.5, 0.68), glass, s * 1.02, 2.02, 1.42); add(g, box(0.05, 0.05, 0.2), steel, s * 1.06, 1.55, 1.2); add(g, box(0.03, 1.5, 0.03), dark, s * 1.045, 1.6, 0.98); }
+  const bonnet = [[2.2, 0.72, 0.5, 0.45, 1.24], [2.8, 0.66, 0.47, 0.45, 1.2], [3.45, 0.54, 0.4, 0.44, 1.14], [3.68, 0.44, 0.33, 0.4, 1.1], [3.76, 0.3, 0.22, 0.28, 1.08]]; add(g, loft(bonnet.map(s => section(s, 0.85, 0, PI * 2, 32))), sea);
+  add(g, wire(bonnet.map(([z, , t, , c]) => [0, c + t * 1.02, z]), 0.035, 30), copper); for (let i = -3; i <= 3; i++) add(g, box(0.045, 0.62 - Math.abs(i) * 0.06, 0.06), copper, i * 0.1, 1.08, 3.77); add(g, ball(0.07, 2), alien, 0, 1.52, 3.62);
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) add(g, box(0.04, 0.2, 0.05), deep, s * 0.66, 1.22, 2.6 + i * 0.16, 0.3);
+  for (const s of [-1, 1]) {
+    const wing = add(g, new THREE.TorusGeometry(0.62, 0.15, 12, 28, PI), deep, s * 0.92, 0.58, 2.95, 0, PI / 2); wing.scale.z = 1.7; add(g, box(0.36, 0.07, 3.2), deep, s * 1.08, 0.6, 0.72); // wing and running board
+    add(g, tube(0.22, 0.15, 0.3, 22), copper, s * 0.68, 1.38, 3.36, PI / 2); add(g, new THREE.SphereGeometry(0.2, 20, 12), glow("#fff0c4"), s * 0.68, 1.38, 3.5).scale.z = 0.4; add(g, tube(0.03, 0.03, 0.4, 8), steel, s * 0.68, 1.12, 3.32);
+    add(g, wire([[s * 1.02, 1.75, 1.95], [s * 1.28, 1.86, 2.05], [s * 1.32, 1.95, 2.05]], 0.025, 12), steel); add(g, tube(0.13, 0.13, 0.05, 18), steel, s * 1.32, 2.04, 2.05, PI / 2);
+    for (const z of [2.95, -2.35]) { add(g, tube(0.52, 0.52, 0.34, 28), dark, s * 1.0, 0.52, z, 0, 0, PI / 2); add(g, tube(0.29, 0.29, 0.38, 24), bone, s * 1.01, 0.52, z, 0, 0, PI / 2); add(g, tube(0.1, 0.1, 0.44, 12), copper, s * 1.01, 0.52, z, 0, 0, PI / 2); }
+    add(g, new THREE.TorusGeometry(0.62, 0.08, 8, 24, PI), copper, s * 1.21, 0.58, -2.35, 0, PI / 2);
+  }
+  add(g, K.pill(0.09, 1.9), steel, 0, 0.66, 3.92, 0, 0, PI / 2); for (const s of [-1, 1]) add(g, box(0.08, 0.1, 0.5), steel, s * 0.45, 0.66, 3.68);
+  // on the roof: a stovepipe and strapped-down luggage
+  add(g, tube(0.09, 0.09, 0.85, 14), steel, 0.7, 3.5, -2.1); add(g, new THREE.ConeGeometry(0.2, 0.16, 16), copper, 0.7, 4, -2.1);
+  add(g, box(1.5, 0.06, 1.7), steel, 0, 3.52, -0.1); add(g, box(0.92, 0.4, 0.62), tan, -0.2, 3.75, 0.25, 0, 0.1); add(g, box(0.96, 0.07, 0.1), dark, -0.2, 3.75, 0.1, 0, 0.1); add(g, box(0.64, 0.32, 0.5), plum, 0.2, 3.71, -0.5, 0, -0.16); add(g, box(0.56, 0.26, 0.44), copper, -0.15, 4.08, 0.25, 0, -0.12); add(g, K.pill(0.16, 1.05), sea, 0, 3.7, 0.72, 0, 0, PI / 2);
+  // awning on two poles, with a chair and a lantern under it
+  for (let k = 0; k < 7; k++) { const z = -2.1 + k * 0.42, c = k % 2 ? bone : copper; add(g, box(1.45, 0.05, 0.42), c, -1.95, 2.58, z, 0, 0, 0.16); add(g, box(0.05, 0.2, 0.42), c, -2.66, 2.37, z); }
+  for (const z of [-2.24, 0.56]) add(g, tube(0.035, 0.035, 2.38, 8), steel, -2.62, 1.19, z);
+  add(g, wire([[-2.62, 2.26, -2.24], [-2.62, 2.06, -1.5], [-2.62, 2.18, -0.84], [-2.62, 2.06, -0.1], [-2.62, 2.26, 0.56]], 0.015, 40), dark); for (const [z, y] of [[-1.87, 2.09], [-1.36, 2.04], [-0.84, 2.13], [-0.32, 2.04], [0.18, 2.1]]) add(g, ball(0.07, 2), glow("#fff0c4"), -2.62, y, z);
+  add(g, box(0.8, 0.07, 0.75), plum, -2.05, 0.52, -1.35, 0, 0.5); add(g, box(0.75, 0.7, 0.07), plum, -1.88, 0.86, -1.68, -0.25, 0.5); for (const [x, z] of [[-2.4, -1.2], [-1.8, -1], [-2.2, -1.75], [-1.65, -1.5]]) add(g, tube(0.03, 0.03, 0.5, 6), steel, x, 0.26, z);
+  add(g, tube(0.32, 0.38, 0.5, 18), tan, -2.05, 0.26, -0.1); add(g, tube(0.13, 0.13, 0.26, 12), warm, -2.05, 0.65, -0.1); add(g, tube(0.16, 0.16, 0.05, 12), dark, -2.05, 0.8, -0.1);
+  // the borrowed parts: an open hatch full of light, a humming ring under the floor, a crystal dish on the roof
+  for (const s of [-1, 1]) { add(g, box(0.06, 0.44, 0.7), dark, s * 1.235, 1.18, 0.42); add(g, box(0.06, 0.32, 0.58), alien, s * 1.25, 1.18, 0.42); for (const o of [-0.18, 0, 0.18]) add(g, tube(0.05, 0.05, 0.3, 8), steel, s * 1.28, 1.18, 0.42 + o); }
+  add(g, new THREE.TorusGeometry(0.72, 0.09, 10, 36), alien, 0, 0.58, -0.5, PI / 2);
+  const name = paint(1024, 160, c => { c.fillStyle = "#f0e2c4"; c.font = "800 128px 'Saira Condensed', sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("The Long Way Round", 512, 86); });
+  const ink = new THREE.MeshBasicMaterial({ map: name, transparent: true, depthWrite: false }); ink.userData = K.NOLINE; for (const s of [-1, 1]) add(g, new THREE.PlaneGeometry(2, 0.31), ink, s * 1.27, 1.32, -1, 0, s * PI / 2).castShadow = false;
+  bake(g);
+  const dish = new THREE.Group(); dish.position.set(-0.45, 3.35, -3.1); van.add(dish); add(dish, tube(0.045, 0.06, 0.8, 8), steel, 0, 0.4, 0);
+  const head = new THREE.Group(); head.position.y = 0.85; dish.add(head); add(head, new THREE.SphereGeometry(0.5, 24, 10, 0, 7, 0, 0.95), toon("#97a2ae", { side: THREE.DoubleSide }), 0, 0, -0.42, PI / 2); add(head, new THREE.OctahedronGeometry(0.16), alien, 0, 0, 0.26).scale.y = 1.7;
+  van.userData.tick = (now, lift) => { dish.rotation.y = Math.PI + Math.sin(now * 0.35) * 1.1; head.rotation.x = -0.45 - lift * 0.6; g.position.y = Math.sin(now * 38) * 0.018 * lift; }; // looks around, and rattles when the ship goes
+  return van;
 }
 
 /* ---------- the town ---------- */
@@ -185,7 +264,7 @@ const pool = add(ground, new THREE.PlaneGeometry(9, 9), haze, 5, 0.05, z - 15, -
     for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(g, tube(0.22, 0.3, 22, 8), leg, x * 3.3, 11, z * 3.3, z * 0.05, 0, -x * 0.05); for (const y of [6, 13]) for (const q of [0, 1]) for (const k of [-1, 1]) add(g, box(q ? 0.14 : 6.6, 0.14, q ? 6.6 : 0.14), leg, q ? k * 3.4 : 0, y, q ? 0 : k * 3.4);
     add(g, tube(5, 5, 6.4, 32), steel, 0, 25, 0); add(g, new THREE.SphereGeometry(5, 32, 10, 0, 7, Math.PI / 2, Math.PI / 2), steel, 0, 21.8, 0).scale.y = 0.42; add(g, new THREE.ConeGeometry(5.5, 2.8, 32), toon("#b4503c"), 0, 29.6, 0); add(g, new THREE.TorusGeometry(5.3, 0.12, 6, 40), leg, 0, 22.4, 0, Math.PI / 2);
     const t = add(ground, new THREE.CylinderGeometry(5.05, 5.05, 3.6, 24, 1, true, -0.95, 1.9), label("Bellwood", 9.6, 3.6, 330, "#14203a"), 25, 25.2, -66, 0, -0.3); t.castShadow = false; }
-  { const g = new THREE.Group(), post = toon("#6d4a3a"); g.position.set(8.7, 0, -1.6); g.rotation.y = -0.42; town.add(g);
+  { const g = new THREE.Group(), post = toon("#6d4a3a"); g.position.set(-9.1, 0, -3); g.rotation.y = 0.36; town.add(g);
     for (const x of [-1.45, 1.45]) add(g, box(0.2, 3.1, 0.2), post, x, 1.55, 0); add(g, slab([[-1.95, 1.25], [-1.95, 2.7], [-1.2, 2.95], [0, 3.15], [1.2, 2.95], [1.95, 2.7], [1.95, 1.25]], 0.14, 0.05), toon("#2f7a62"), 0, 0, 0.14);
     const h = new THREE.Group(); h.position.copy(g.position); h.rotation.copy(g.rotation); ground.add(h); add(h, new THREE.PlaneGeometry(3.6, 1.5), label("Welcome to|Bellwood", 3.6, 1.5, 270, "#fdf0d2"), 0, 2, 0.29).castShadow = false; }
   { const g = new THREE.Group(), wall = toon("#e9dcc4"), pink = toon("#d9507a"), teal = toon("#2f8f94"), dark = toon("#26344f"); g.position.set(17.5, 0, -11.5); g.rotation.y = -1.25; town.add(g);

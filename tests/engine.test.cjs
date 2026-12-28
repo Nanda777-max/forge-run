@@ -3,7 +3,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs"), path = require("path"), vm = require("vm");
 
-const code = ["data-aliens.js", "data-episodes.js", "data-questions.js", "engine.js"]
+const code = ["data-aliens.js", "data-episodes.js", "data-questions.js", "data-more-questions.js", "engine.js"]
   .map(f => fs.readFileSync(path.join(__dirname, "..", f), "utf8")).join("\n");
 const FR = vm.runInNewContext(code + "\nFR;");
 const q = id => FR.QUESTIONS.find(x => x.id === id);
@@ -88,14 +88,40 @@ test("nothing from the 2016 reboot is accepted", () => {
   for (const x of FR.QUESTIONS) for (const i of x.items) for (const k of i.keys) assert.ok(!reboot.includes(k), `${x.id} accepts ${i.name}`);
 });
 
-test("random runs don't repeat a question for five runs", () => {
-  for (const s of ["os", "af", "ua", "ov"]) assert.ok(FR.QUESTIONS.filter(x => x.show === s).length >= 14, s);
-  for (let player = 0; player < 100; player++) {
+const day = n => FR.dateKey(new Date(2026, 11, 28 + n));
+
+test("today's run doesn't repeat a question for seven weeks", () => {
+  const last = new Map();
+  for (let d = 0; d < 1500; d++) {
+    const run = FR.daily(day(d)), kinds = {};
+    assert.equal(run.length, 7);
+    for (const s of ["os", "af", "ua", "ov"]) assert.ok(run.some(x => x.show === s), `${day(d)} has nothing from ${s}`);
+    for (const x of run) {
+      const gap = d - (last.has(x.id) ? last.get(x.id) : -Infinity);
+      assert.ok(gap >= 49, `${x.id} came back after ${gap} days`);
+      assert.ok((kinds[x.kind] = (kinds[x.kind] || 0) + 1) <= 2, `${day(d)} has three ${x.kind} questions`);
+      last.set(x.id, d);
+    }
+  }
+  assert.equal(last.size, FR.QUESTIONS.length, "some questions never come up");
+});
+
+test("today's run is the same for everyone, whatever was asked for before it", () => {
+  const ids = [...FR.daily(day(30))].map(x => x.id).join();
+  const other = vm.runInNewContext(code + "\nFR;");
+  assert.equal([...other.daily(day(30))].map(x => x.id).join(), ids);
+  assert.equal([...FR.daily("2020-01-01")].length, 7); // a clock set wrong still gets a run
+});
+
+test("random runs keep away from the next two weeks of daily runs and don't repeat for fifteen runs", () => {
+  for (let player = 0; player < 60; player++) {
+    const soon = [...FR.upcoming(day(player))];
+    assert.equal(soon.length, 15 * FR.ROUNDS);
     let seen = [];
-    for (let n = 0; n < 12; n++) {
-      const ids = FR.run(`p${player}r${n}`, seen).map(x => x.id);
-      assert.ok(!ids.some(id => seen.includes(id)), `repeated: ${ids.filter(id => seen.includes(id))}`);
-      seen = [...ids, ...seen].slice(0, 5 * FR.ROUNDS);
+    for (let n = 0; n < 25; n++) {
+      const ids = [...FR.run(`p${player}r${n}`, [...soon, ...seen])].map(x => x.id);
+      for (const id of ids) assert.ok(!soon.includes(id) && !seen.includes(id), `${id} in run ${n}`);
+      seen = [...ids, ...seen].slice(0, 15 * FR.ROUNDS);
     }
   }
 });
@@ -111,6 +137,11 @@ test("Eon and Ultimate Ben are human, so they aren't aliens", () => {
   for (const x of FR.QUESTIONS.filter(x => x.domain === "species")) assert.ok(!x.items.some(i => i.name === "Chronian"), x.id);
   assert.equal(ask("ultimates", "ultimate ben").status, "ok");
   assert.equal(ask("ua-villain", "eon").status, "ok");
+});
+
+test("every hint shown after an answer is a right answer to that question", () => {
+  for (const x of FR.QUESTIONS) for (const i of FR.rarest(x, 3)) assert.equal(FR.judge(x, i.name).status, "ok", `${x.id}: ${i.name}`);
+  for (const x of FR.QUESTIONS.filter(x => /one-word/.test(x.text))) for (const i of x.items) assert.ok(!/\s/.test(i.name), `${x.id}: ${i.name}`);
 });
 
 test("rarer answers fly further", () => {
@@ -153,4 +184,32 @@ test("the newer kinds of question accept what they should", () => {
     ["two-words", "big chill", "ok"], ["two-words", "ultimate big chill", "unsuitable"], ["double-letter", "goop", "ok"], ["double-letter", "rath", "unsuitable"],
     ["long-name", "humungousaur", "ok"], ["long-name", "swampfire", "unsuitable"], ["title-long", "and then there were 10", "unsuitable"], ["animo", "giant frog", "ok"]
   ]) assert.equal(ask(id, typed).status, status, `${id}: ${typed}`);
+});
+
+test("each question has an example that fits it and can't be used as the answer", () => {
+  for (const x of FR.QUESTIONS) {
+    assert.equal(FR.judge(x, x.example).name, x.example, x.id);
+    assert.equal(FR.guess(x, x.example, new Set()).status, "example", x.id);
+    if (x.starts) assert.ok(x.starts.includes(FR.norm(x.example)[0]), `${x.id}: ${x.example}`);
+    assert.ok(!FR.rarest(x, 1).some(i => i.name === x.example), `${x.id} gives away its rarest answer`);
+  }
+  assert.equal(FR.guess(q("os-alien"), "four arms", new Set()).status, "ok");
+  assert.equal(FR.guess(q("os-alien"), "pikachu", new Set()).status, "unknown");
+});
+
+test("rarity levels go by the light-years an answer is worth", () => {
+  for (const [flown, name] of [[10, "Sidekick"], [290, "Sidekick"], [300, "Hero"], [590, "Hero"], [600, "Ultimate"], [790, "Ultimate"], [800, "Master Control"], [1000, "Master Control"]])
+    assert.equal(FR.levelOf(flown).name, name, String(flown));
+});
+
+test("the full answer list holds every answer once, and can be searched by any accepted spelling", () => {
+  for (const x of FR.QUESTIONS) {
+    const names = FR.answers(x).flatMap(g => [...g.items].map(i => i.name));
+    assert.equal(names.length, x.items.length, x.id);
+    assert.equal(new Set(names).size, x.items.length, x.id);
+  }
+  const find = (id, text) => [...FR.answers(q(id), text)].flatMap(g => [...g.items].map(i => i.name)).join();
+  assert.equal(find("ua-villain", "Merlinisapien"), "Prisoner 775");
+  assert.equal(find("ua-villain", "Merlinisapein"), "Prisoner 775");
+  assert.equal(find("ua-villain", "pikachu"), "");
 });

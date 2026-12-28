@@ -3,10 +3,11 @@
 const Scene = (function () {
   const canvas = document.getElementById("scene"), flash = document.getElementById("flash");
   const still = matchMedia("(prefers-reduced-motion: reduce)");
-  const LAUNCH = 7.4, CUT = [1.45, 3.7, 5.25]; // seconds: ignition, lift-off, climb, then space
+  const LAUNCH = 8.4, CUT = [1.45, 3.7, 5.25]; // seconds: ignition, lift-off, climb, then space
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
   const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); }, span = (v, a, b) => clamp((v - a) / (b - a));
   let at = 0, from = 0, to = 0, began = 0, length = 0, launching = false, kick = 0, turn = 1;
+  let base = 0, wantGates = 0; // where this flight began, and whether its rarity gates are out
   let ready = 0, wantReady = 0, inset = 0, wantInset = 0, onMove = () => {}, onArrive = null, world = null;
 
   function arrive() { length = 0; launching = false; at = to; onMove(at); const f = onArrive; onArrive = null; if (f) f(); }
@@ -27,7 +28,8 @@ const Scene = (function () {
 
     /* ---------- on the ground ---------- */
     const ground = new THREE.Group(); scene.add(ground); ground.add(makeTown(K));
-    const HOME = { x: 0.2, y: 3.02, z: -13.5, ry: Math.PI - 0.66 };
+    const camper = makeCamper(K); camper.position.set(6.8, 0.06, -4.6); camper.rotation.y = -0.04; ground.add(camper);
+    const HOME = { x: -0.6, y: 3.02, z: -13.5, ry: Math.PI - 0.66 };
     { // the rest of the suburb, only seen from the air
       const n = 340, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), hide = m => { m.userData = NOLINE; return m; }, fresh = c => hide(new THREE.MeshToonMaterial({ color: c, gradientMap: toon("#ffffff").gradientMap }));
       const prism = K.slab([[-0.56, 0], [0, 0.42], [0.56, 0]], 1.1, 0), kinds = [[new THREE.BoxGeometry(1, 1, 1), ["#e4cda2", "#bfc9a8", "#dbae92", "#b0c0ce"], 0.5], [prism, ["#8a463b", "#4d5b72", "#74513d", "#41645f"], 1], [K.ball(0.5, 2), ["#64904a", "#547f41", "#7aa354"], 0.6]];
@@ -108,6 +110,29 @@ const Scene = (function () {
       { art: haunted, from: 4200, to: 5600, mid: 4900, yaw: -0.72, high: 3, up: -0.015, size: 1.05, face: 0, tilt: 0.42 },
       { art: forge, from: 5600, to: 7000, mid: 6300, yaw: -0.44, high: 4, up: 0.06, size: 0.95, face: 0, tilt: 0, last: true }];
     LEGS.forEach(l => l.art && space.add(l.art));
+
+    /* ---------- rarity gates: one ring per level, in line ahead of the ship ---------- */
+    const css = getComputedStyle(document.documentElement), RING = 19;
+    const gates = FR.LEVELS.slice(1).map(({ from: need, name, tier }) => {
+      const color = css.getPropertyValue("--" + tier).trim(), g = new THREE.Group(), wheel = new THREE.Group(), bright = K.glow(color), frame = toon("#33456b"); g.add(wheel);
+      for (const m of [add(g, new THREE.TorusGeometry(RING, 0.42, 10, 96), bright), add(wheel, new THREE.TorusGeometry(RING + 1.7, 0.75, 8, 96), frame)]) m.castShadow = m.receiveShadow = false;
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2, r = RING + 1.7; for (const [size, mat, z] of [[3.1, frame, 0], [1.9, bright, 0.75]]) add(wheel, K.box(size, size, 1.6), mat, Math.cos(a) * r, Math.sin(a) * r, z, 0, 0, a + Math.PI / 4).castShadow = false; }
+      const film = add(g, new THREE.CircleGeometry(RING, 64), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false, fog: false })); film.material.userData = NOLINE; film.castShadow = film.receiveShadow = false;
+      const sign = new THREE.Sprite(new THREE.SpriteMaterial({ fog: false, depthTest: false, depthWrite: false, map: K.paint(768, 128, c => {
+        c.font = "800 92px 'Saira Condensed', 'Arial Narrow', sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = "round"; c.lineWidth = 22; c.strokeStyle = "#0d1424"; c.fillStyle = color;
+        const text = `${name} +${need}`; c.strokeText(text, 384, 68); c.fillText(text, 384, 68); }) })); sign.renderOrder = 5; sign.userData = NOLINE; g.add(sign);
+      space.add(g); return { need, g, wheel, sign, passed: false };
+    });
+    let open = 0, pulse = 0;
+    function setGates(now, dt) {
+      open += (wantGates - open) * (still.matches ? 1 : 1 - Math.exp(-7 * dt)); pulse *= Math.exp(-5 * dt);
+      const gone = at - base; let next = true; // only the next gate carries its name
+      for (const o of gates) {
+        const left = o.need - gone, was = o.passed; o.passed = left <= 0; if (o.passed && !was && length) pulse = 1;
+        const z = left > 0 ? -12 - left * 0.5 : 9 - left * 0.5; o.g.visible = open > 0.02 && z < 60; o.g.position.set(0, 0, z); o.g.scale.setScalar(Math.max(0.001, open)); o.wheel.rotation.z = now * 0.25;
+        o.sign.visible = next && !o.passed; if (!o.passed) next = false; const k = clamp((23 - z) / 60, 0.8, 4.2); o.sign.scale.set(24 * k, 4 * k, 1); o.sign.position.set(0, -RING - 1.5 - 2.6 * k, 0);
+      }
+    }
     const LINES = 150, lines = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), K.glow("#fff3dc"), LINES); lines.frustumCulled = false; lines.castShadow = false; space.add(lines);
     const dust = Array.from({ length: LINES }, () => { const a = rand() * 6.28, r = 9 + rand() * 62; return { x: Math.cos(a) * r, y: Math.sin(a) * r * 0.7, z: rand() * 300, s: 0.05 + rand() * 0.11 }; });
     rocks.forEach(r => { const d = r.userData; if (Math.abs(d.x) < 20) d.x += d.x < 0 ? -20 : 20; r.scale.setScalar(d.s); r.castShadow = false; });
@@ -159,7 +184,7 @@ const Scene = (function () {
       ship.position.set(HOME.x + nx * run * Math.cos(a) + wobble(now, 60, 2) * 0.035 * rumble, HOME.y + lift * 6.5 + run * Math.sin(a) + wobble(now, 55, 4) * 0.05 * rumble, HOME.z + nz * run * Math.cos(a));
       ship.rotation.set(a - lift * (1 - pitch) * 0.06, HOME.ry, wobble(now, 2.1, 1) * 0.045 * lift * (1 - pitch));
       nj.legs.scale.y = 1 - ease((T - 1.7) / 0.7); nj.legs.visible = T < 2.4; const down = t < 0 ? 0 : clamp(T * 2.2) * (1 - pitch * 0.85), cruise = t < 0 ? 0.03 : ease((T - 2.1) / 0.5) * 1.25;
-      nj.burn(down, cruise, now); blast.position.set(ship.position.x, Math.max(0.8, ship.position.y - 2.4 - lift * 4), ship.position.z); blast.intensity = (down * 150 + cruise * 70) * (0.9 + wobble(now, 50, 3) * 0.12) * (t < 0 ? 0 : 1);
+      nj.burn(down, cruise, now); camper.userData.tick(now, t < 0 ? 0 : clamp(T) * (1 - pitch)); blast.position.set(ship.position.x, Math.max(0.8, ship.position.y - 2.4 - lift * 4), ship.position.z); blast.intensity = (down * 150 + cruise * 70) * (0.9 + wobble(now, 50, 3) * 0.12) * (t < 0 ? 0 : 1);
       if (t >= 0 && !still.matches) for (owed += dt * (T < 0.35 ? 60 : 78) * (T < 3.3 ? 1 : 0.4); owed > 1; owed--) {
         if (Math.random() < 0.82 && T < 3.1) { let h = Math.random() * 6.28; if (T < CUT[0] && Math.cos(h - 2.6) > 0.62) h += 3.1; const near = Math.random() * 3, v = 7 + Math.random() * 17; puff(ship.position.x + Math.cos(h) * near, 0.4 + Math.random() * 0.8, ship.position.z + Math.sin(h) * near, Math.cos(h) * v, 0.6 + Math.random() * 3.4, Math.sin(h) * v, 0.9 + Math.random() * 2.1, 1.3 + Math.random() * 1.5, 1); }
         else if (cruise > 0.3) { const side = Math.random() < 0.5 ? -1 : 1, e = V(side * 3.75, -0.8, 6).applyEuler(ship.rotation).add(ship.position), b = V(0, 0, 9).applyEuler(ship.rotation); puff(e.x, e.y, e.z, b.x + (Math.random() - 0.5) * 3, b.y, b.z + (Math.random() - 0.5) * 3, 0.8 + Math.random() * 1.2, 1 + Math.random(), 1); }
@@ -185,13 +210,13 @@ const Scene = (function () {
     }
 
     function cruise(now, dt, boost, entry) { // entry: 0 to 1 during the shot that follows the launch
-      go("space"); const rush = Math.max(boost, entry < 1 ? 1 - ease(entry) : 0); setSpace(now, dt, rush);
+      go("space"); const rush = Math.max(boost, entry < 1 ? 1 - ease(entry) : 0); setSpace(now, dt, rush); setGates(now, dt);
       const yaw = along("yaw", at), high = along("high", at), e = 1 - Math.pow(1 - clamp(entry), 3);
       const roll = kick >= 600 ? ease(boost > 0 ? boostAt : 0) * Math.PI * 2 * turn : Math.sin(Math.PI * (boost > 0 ? boostAt : 0)) * 0.6 * turn;
       ship.position.set(Math.sin(now * 0.5) * 0.5, Math.sin(now * 0.9) * 0.45 - boost * 0.6, lerp(52, 0, e) - boost * 8); ship.rotation.set(Math.sin(now * 0.7) * 0.03 + boost * 0.05, Math.sin(now * 0.43) * 0.05, Math.sin(now * 0.6) * 0.07 + roll + (1 - e) * 1.1, "YXZ");
       nj.burn(0, 0.42 + rush * 1.1 + Math.sin(now * 8) * 0.03, now); blast.position.set(0, 0, 11); blast.intensity = 14 + rush * 90;
-      const R = 23 + boost * 7, y = lerp(yaw + 0.5, yaw, e) + Math.sin(now * 0.11) * 0.05; cam.p.set(-Math.sin(y) * R, lerp(-3, high, e) - boost * 0.8, Math.cos(y) * R); cam.l.set(Math.cos(y) * 3.2 + Math.sin(y) * 2.5, 0.9 + lerp(1.5, 0, e), -4 - boost * 5); cam.up.set(Math.sin(now * 0.2) * 0.03 + (1 - e) * 0.25, 1, 0).normalize(); cam.f = 41 + rush * 24;
-      look(now, rush * 0.24);
+      const R = 23 + boost * 7, y = lerp(yaw + 0.5, yaw, e) + Math.sin(now * 0.11) * 0.05; cam.p.set(-Math.sin(y) * R, lerp(-3, high, e) - boost * 0.8, Math.cos(y) * R); cam.l.set(Math.cos(y) * 3.2 + Math.sin(y) * 2.5, 0.9 + lerp(1.5, 0, e), -4 - boost * 5); cam.up.set(Math.sin(now * 0.2) * 0.03 + (1 - e) * 0.25, 1, 0).normalize(); cam.f = 41 + rush * 24 + pulse * 5; blast.intensity += pulse * 160;
+      look(now, rush * 0.24 + pulse * 0.25);
     }
 
     let last = 0, boostAt = 0, slow = 0, frames = 0, pending = 0;
@@ -200,7 +225,7 @@ const Scene = (function () {
       ready += (wantReady - ready) * (still.matches ? 1 : 1 - Math.exp(-2.6 * dt)); inset += (wantInset - inset) * (still.matches ? 1 : 1 - Math.exp(-6 * dt)); mouse.sx += (mouse.x - mouse.sx) * 0.05; mouse.sy += (mouse.y - mouse.sy) * 0.05;
       let white = 0;
       if (length && launching) {
-        const t = (ms - began) / 1000; at = to * ease((t - 1.2) / (LAUNCH - 1.7)); onMove(at); kick = 0;
+        const t = (ms - began) / 1000; const low = Math.min(to, FR.LEVELS[1].from * 0.6); at = t < CUT[2] ? low * ease((t - 1.2) / (CUT[2] - 1.2)) : lerp(low, to, ease(span(t, CUT[2] + 0.3, LAUNCH - 0.2))); onMove(at); // the gates are all out in space kick = 0;
         if (t < CUT[1]) street(now, dt, t); else if (t < CUT[2]) climb(now, dt, t); else cruise(now, dt, 0, (t - CUT[2]) / (LAUNCH - CUT[2]));
         white = Math.max(span(t, CUT[2] - 0.32, CUT[2]) * (t < CUT[2] ? 1 : 0), t >= CUT[2] ? 1 - span(t, CUT[2], CUT[2] + 0.4) : 0); if (t >= LAUNCH) arrive();
       } else if (length) {
@@ -227,10 +252,11 @@ const Scene = (function () {
         .then(([T, o, b]) => { world = build(T, o.OutlineEffect, b.mergeGeometries); }).catch(e => { console.warn("Playing without the 3D scene:", e); document.body.classList.add("no3d"); });
     },
     ready(on) { wantReady = on ? 1 : 0; if (world) world.queue(); }, // move in from the wide shot
+    gates(on) { wantGates = on ? 1 : 0; if (world) world.queue(); },
     inset(px) { wantInset = px; if (world) world.queue(); }, // how much of the bottom of the page the controls cover
     // Fly to a distance; `done` runs on arrival. `cut` goes there without the flight.
     flyTo(d, done, cut) {
-      from = at; to = d; onArrive = done || null; began = performance.now(); kick = d - from; turn = -turn;
+      from = base = at; to = d; wantGates = d > from ? 1 : 0; onArrive = done || null; began = performance.now(); kick = d - from; turn = -turn;
       if (!world || cut || still.matches || document.hidden || d <= from) { arrive(); if (world) { world.clearSmoke(); world.queue(); } return; }
       launching = from === 0; length = launching ? LAUNCH * 1000 : 2500 + Math.min(1500, kick * 1.5); world.queue();
     }

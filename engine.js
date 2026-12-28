@@ -12,6 +12,13 @@ var FR = (function () {
     { from: 5600, name: "the Forge of Creation", about: "where Alien X's species comes from" }
   ];
   const MAX = ROUNDS * 100 * PER_POINT;
+  // How rare one answer is, by the light-years it's worth.
+  const LEVELS = [
+    { from: 0, name: "Sidekick", tier: "low" },
+    { from: 300, name: "Hero", tier: "mid" },
+    { from: 600, name: "Ultimate", tier: "high" },
+    { from: 800, name: "Master Control", tier: "top" }
+  ];
 
   const norm = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
@@ -103,10 +110,15 @@ var FR = (function () {
     if (q.starts) {
       items = items.map(i => ({ ...i, keys: i.keys.filter(k => q.starts.includes(k[0])) })).filter(i => i.keys.length);
     }
-    return { ...q, domain, items };
+    // The example shown with the question: the easiest answer, unless `like` names a clearer one.
+    const example = q.like || items.filter(i => fits(q, i)).reduce((a, b) => (b.score < a.score ? b : a)).name;
+    if (!items.some(i => i.name === example)) throw new Error(`${q.id}: the example ${example} isn't an answer`);
+    return { ...q, domain, items, example };
   }
+  // In letter questions a nickname can count while the usual name starts with something else.
+  function fits(q, item) { return !q.starts || q.starts.includes(norm(item.name)[0]); }
 
-  const QUESTIONS = FR_QUESTIONS.map(build);
+  const QUESTIONS = [...FR_QUESTIONS, ...FR_MORE_QUESTIONS].map(build);
 
   // Real names per domain, so a real but unsuitable answer gets a useful reply.
   const known = {};
@@ -159,6 +171,12 @@ var FR = (function () {
     return { status: "ok", name: hit.name, score: hit.score, flown: hit.score * PER_POINT, key: q.domain + ":" + hit.name };
   }
 
+  // A guess during a run: like judge, but the example on screen is already taken.
+  function guess(q, text, used) {
+    const r = judge(q, text, used);
+    return r.status === "ok" && r.name === q.example ? { status: "example", name: r.name } : r;
+  }
+
   function rng(seedText) {
     let h = 1779033703;
     for (const c of seedText) h = Math.imul(h ^ c.charCodeAt(0), 3432918353), h = (h << 13) | (h >>> 19);
@@ -175,8 +193,40 @@ var FR = (function () {
     return a;
   }
 
-  // One question from each series plus three general ones, never two of the same kind.
-  // skip: question ids to leave out where possible, so random runs don't repeat themselves.
+  const SLOTS = ["os", "af", "ua", "ov", "all", "all", "all"];
+
+  // Today's run is dealt from a deck per series. A dealt question goes to the bottom, so it can't come back until
+  // the rest of its deck has been dealt. Every day since DAY_ONE is dealt in order, so everyone gets the same runs.
+  const DAY_ONE = Date.UTC(2026, 11, 28);
+  const decks = {}, days = [];
+  for (const batch of [FR_MORE_QUESTIONS, FR_QUESTIONS]) { // new questions first
+    const ids = new Set(batch.map(q => q.id));
+    const order = QUESTIONS.filter(q => ids.has(q.id)).map(q => [rng(q.id)(), q]).sort((a, b) => a[0] - b[0]);
+    for (const [, q] of order) (decks[q.show] ??= []).push(q);
+  }
+  function dayNumber(date) {
+    const [y, m, d] = date.split("-");
+    return Math.max(0, Math.round((Date.UTC(y, m - 1, d) - DAY_ONE) / 864e5));
+  }
+  function dealt(day) {
+    while (days.length <= day) {
+      const kinds = {}, count = q => kinds[q.kind] || 0;
+      days.push(SLOTS.map(show => {
+        // Look a few cards down for a kind today doesn't have yet. Two of a kind at most.
+        const deck = decks[show], q = deck.slice(0, 5).find(q => !count(q)) || deck.find(q => count(q) < 2);
+        deck.splice(deck.indexOf(q), 1); deck.push(q);
+        kinds[q.kind] = count(q) + 1;
+        return q;
+      }));
+    }
+    return days[day];
+  }
+  const daily = date => shuffle(dealt(dayNumber(date)), rng(date));
+  // Question ids in today's run and the runs of the next two weeks, which random runs stay away from.
+  const upcoming = date => Array.from({ length: 15 }, (_, i) => dealt(dayNumber(date) + i).map(q => q.id)).flat();
+
+  // A random run: one question from each series plus three general ones, never two of the same kind.
+  // skip: question ids to leave out where possible.
   function run(seedText, skip = []) {
     const rand = rng(seedText), kinds = new Set(), picked = [];
     const take = show => {
@@ -184,16 +234,28 @@ var FR = (function () {
       const q = open.find(q => !skip.includes(q.id)) || open[0];
       kinds.add(q.kind); picked.push(q);
     };
-    ["os", "af", "ua", "ov", "all", "all", "all"].forEach(take);
+    SLOTS.forEach(take);
     return shuffle(picked, rand);
   }
 
   const dateKey = (d = new Date()) =>
     d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   const stopAt = distance => STOPS.reduce((p, x) => (distance >= x.from ? x : p));
+  const levelOf = flown => LEVELS.reduce((l, x) => (flown >= x.from ? x : l));
+  // Every accepted answer in groups, rarest level first. `find` keeps those with that text in any accepted
+  // spelling, or failing that the answer the game would take it for, typos and all.
+  function answers(q, find = "") {
+    const want = norm(find);
+    let some = q.items.filter(i => !want || norm(i.name).includes(want) || i.keys.some(k => k.includes(want)));
+    if (!some.length) { const r = judge(q, find); some = q.items.filter(i => r.status === "ok" && i.name === r.name); }
+    const all = some
+      .map(i => ({ name: i.name, flown: i.score * PER_POINT, nickname: !fits(q, i) }))
+      .sort((a, b) => b.flown - a.flown || a.name.localeCompare(b.name));
+    return LEVELS.map(level => ({ level, items: all.filter(i => levelOf(i.flown) === level) })).filter(g => g.items.length).reverse();
+  }
   const rarest = (q, n, not) => q.items
-    .filter(i => i.name !== not && (!q.starts || q.starts.includes(norm(i.name)[0]))) // nicknames count, but make odd hints
+    .filter(i => i.name !== not && fits(q, i)) // nicknames count, but make odd hints
     .sort((a, b) => b.score - a.score).slice(0, n);
 
-  return { ROUNDS, SECONDS, PER_POINT, MAX, STOPS, QUESTIONS, norm, judge, run, dateKey, stopAt, rarest };
+  return { ROUNDS, SECONDS, PER_POINT, MAX, STOPS, LEVELS, QUESTIONS, norm, judge, guess, run, daily, upcoming, dateKey, stopAt, levelOf, rarest, answers };
 })();
